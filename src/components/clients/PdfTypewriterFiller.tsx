@@ -8,9 +8,7 @@ import {
   type MouseEvent,
 } from "react";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import * as pdfjsLib from "pdfjs-dist";
-// Vite + pdfjs-dist: import worker as URL string (the *.entry module may not have a default export)
-import pdfjsWorkerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
+import { pdfjs as pdfjsLib } from "@/lib/pdfjs";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,9 +45,6 @@ export type PdfTypewriterFillerProps = {
   className?: string;
   onError?: (message: string) => void;
 };
-
-// Configure worker
-(pdfjsLib as any).GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 export const PdfTypewriterFiller = forwardRef<PdfTypewriterFillerHandle, PdfTypewriterFillerProps>(
   ({ pdfBytes, fileName, className, onError }, ref) => {
@@ -464,6 +459,14 @@ export const PdfTypewriterFiller = forwardRef<PdfTypewriterFillerHandle, PdfType
         </div>
 
         {/* Signature Request Dialog */}
+        {error && <div className="space-y-2 rounded-md border p-3">
+          <p role="alert" className="text-sm text-destructive">This PDF could not be displayed. {error}</p>
+          <Button variant="outline" onClick={() => {
+            const url = URL.createObjectURL(new Blob([pdfBytes.slice(0)], { type: "application/pdf" }));
+            window.open(url, "_blank", "noopener,noreferrer");
+            window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+          }}>Open in new tab</Button>
+        </div>}
         <SignatureRequestDialog
           open={showSignatureRequest}
           onOpenChange={setShowSignatureRequest}

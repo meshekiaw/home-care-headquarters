@@ -981,7 +981,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
 
                       {pdfViewerError && (
                         <div className="absolute left-3 right-3 top-3 z-20 rounded-lg border bg-background p-3 text-sm">
-                          <p className="font-medium">Couldn't load the PDF preview inside Lovable</p>
+                          <p className="font-medium">This PDF could not be displayed.</p>
                           <p className="text-muted-foreground mt-1">
                             You can still fill the fields on the right and download a filled PDF.
                           </p>

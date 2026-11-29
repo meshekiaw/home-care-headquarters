@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { PDFDocument, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFTextField } from "pdf-lib";
 
 import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -211,6 +212,10 @@ export const UploadedPdfFiller = forwardRef<UploadedPdfFillerHandle, UploadedPdf
 
     return (
       <div className={cn("flex h-full min-h-0 flex-col", className)}>
+        {error && <div className="space-y-2 rounded-md border p-3">
+          <p role="alert" className="text-sm text-destructive">This PDF could not be displayed. {error}</p>
+          <Button variant="outline" onClick={() => window.open(fileUrl, "_blank", "noopener,noreferrer")}>Open in new tab</Button>
+        </div>}
         <div className="flex min-h-0 flex-1 flex-col">
           <ScrollArea className={cn("h-full", scrollAreaClassName)}>
             <div className="h-full">

@@ -1,5 +1,7 @@
 # Architecture rules
 
+- All PDF.js consumers share a version-matched untransformed worker in public/pdfjs; dependency transforms break classic workers. Private fallback opens reauthorize through the logged gateway.
+
 - Private file access requires a server-verified role and uploader ownership, except shared orientation audio; caregiver bytes remain behind the logged gateway to prevent bypassing view history.
 - Restrict agency defaults to admins and assigned 618 nurses; expose only the training start date through a role-checked scalar function so caregiver compliance never reads agency defaults.
 - Nurse credentials store object paths and open authenticated bytes; parse legacy URLs without requesting public links so private bucket permissions apply on every open.

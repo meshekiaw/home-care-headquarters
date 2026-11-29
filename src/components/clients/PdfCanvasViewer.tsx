@@ -1,24 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import * as pdfjsLib from "pdfjs-dist";
-// Vite + pdfjs-dist: import worker as URL string
-import pdfjsWorkerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
+import { pdfjs as pdfjsLib } from "@/lib/pdfjs";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-(pdfjsLib as any).GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
-
 type PdfCanvasViewerProps = {
   fileUrl: string;
   className?: string;
+  onOpenInNewTab?: () => Promise<void>;
 };
 
-export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
+export function PdfCanvasViewer({ fileUrl, className, onOpenInNewTab }: PdfCanvasViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
 
   const [doc, setDoc] = useState<any>(null);
   const [pageCount, setPageCount] = useState(0);
@@ -47,22 +45,34 @@ export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
 
   useEffect(() => {
     let cancelled = false;
+    let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | undefined;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      if (cancelled) return;
+      cancelled = true;
+      controller.abort();
+      void loadingTask?.destroy();
+      setLoading(false);
+      setError("The PDF preview took too long to load. Try opening it in a new tab.");
+    }, 20000);
 
     async function load() {
       if (!fileUrl) return;
       setLoading(true);
       setError(null);
       setDoc(null);
+      setPageCount(0);
+      setPage(1);
 
       try {
-        const res = await fetch(fileUrl, { cache: "no-store" });
+        const res = await fetch(fileUrl, { cache: "no-store", signal: controller.signal });
         if (!res.ok) throw new Error(`Failed to load PDF (${res.status})`);
         const buf = await res.arrayBuffer();
         if (cancelled) return;
 
         // Clone to avoid ArrayBuffer detachment edge-cases.
         const bufferCopy = buf.slice(0);
-        const loadingTask = (pdfjsLib as any).getDocument({ data: bufferCopy });
+        loadingTask = pdfjsLib.getDocument({ data: bufferCopy });
         const loaded = await loadingTask.promise;
 
         if (cancelled) return;
@@ -70,8 +80,9 @@ export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
         setPageCount(loaded.numPages);
         setPage(1);
       } catch (e: any) {
-        setError(e?.message || "Failed to load PDF preview.");
+        if (!cancelled) setError(e?.message || "Failed to load PDF preview.");
       } finally {
+        window.clearTimeout(timeout);
         if (!cancelled) setLoading(false);
       }
     }
@@ -79,17 +90,23 @@ export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
     load();
     return () => {
       cancelled = true;
-      try {
-        doc?.destroy?.();
-      } catch {
-        // ignore
-      }
+      window.clearTimeout(timeout);
+      controller.abort();
+      void loadingTask?.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileUrl]);
 
   useEffect(() => {
     let cancelled = false;
+    let renderTask: ReturnType<pdfjsLib.PDFPageProxy["render"]> | undefined;
+    const timeout = window.setTimeout(() => {
+      if (cancelled || !doc) return;
+      cancelled = true;
+      renderTask?.cancel();
+      setLoading(false);
+      setError("The PDF page took too long to display. Try opening it in a new tab.");
+    }, 20000);
 
     async function render() {
       if (!doc || !canvasRef.current) return;
@@ -116,16 +133,19 @@ export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
         const viewport = pdfPage.getViewport({ scale });
 
         const canvas = canvasRef.current;
+        if (!canvas) return;
         const ctx = canvas.getContext("2d");
-        if (!ctx) return;
+        if (!ctx) throw new Error("This browser could not display the PDF page.");
 
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
 
-        await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+        renderTask = pdfPage.render({ canvasContext: ctx, viewport });
+        await renderTask.promise;
       } catch (e: any) {
-        setError(e?.message || "Failed to render PDF page.");
+        if (!cancelled) setError(e?.message || "Failed to render PDF page.");
       } finally {
+        window.clearTimeout(timeout);
         if (!cancelled) setLoading(false);
       }
     }
@@ -133,6 +153,8 @@ export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
     render();
     return () => {
       cancelled = true;
+      window.clearTimeout(timeout);
+      renderTask?.cancel();
     };
   }, [doc, page, effectiveScale, scaleMode, containerWidth]);
 
@@ -144,7 +166,7 @@ export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
           variant="outline"
           size="sm"
           onClick={() => setPage((p) => Math.max(1, p - 1))}
-          disabled={loading || page <= 1}
+          disabled={loading || Boolean(error) || page <= 1}
         >
           Prev
         </Button>
@@ -153,13 +175,13 @@ export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
           variant="outline"
           size="sm"
           onClick={() => setPage((p) => Math.min(pageCount || 1, p + 1))}
-          disabled={loading || page >= (pageCount || 1)}
+          disabled={loading || Boolean(error) || page >= (pageCount || 1)}
         >
           Next
         </Button>
 
         <span className="text-xs text-muted-foreground">
-          Page {page} / {pageCount || "…"}
+          {pageCount ? `Page ${page} / ${pageCount}` : error ? "Preview unavailable" : "Loading PDF…"}
         </span>
 
         <div className="ml-auto flex items-center gap-2">
@@ -199,11 +221,26 @@ export function PdfCanvasViewer({ fileUrl, className }: PdfCanvasViewerProps) {
         </div>
       </div>
 
-      {/* Error display removed per user request */}
+      {error && <div className="space-y-2 rounded-md border p-3">
+        <p role="alert" className="text-sm text-destructive">This PDF could not be displayed. {error}</p>
+        <Button variant="outline" disabled={opening} onClick={async () => {
+          setOpening(true);
+          try {
+            if (onOpenInNewTab) await onOpenInNewTab();
+            else {
+              const opened = window.open(fileUrl, "_blank", "noopener,noreferrer");
+              // noopener may return null even when opening succeeds.
+              void opened;
+            }
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "The file could not be opened. Try again.");
+          } finally { setOpening(false); }
+        }}>{opening ? "Opening…" : "Open in new tab"}</Button>
+      </div>}
 
       <div ref={containerRef} className="min-h-0 flex-1 rounded-lg border overflow-auto">
         <div className="inline-block align-top p-2">
-          <canvas ref={canvasRef} className="block" aria-label="PDF preview canvas" />
+          <canvas ref={canvasRef} className={cn("block", error && "hidden")} aria-label="PDF preview canvas" />
         </div>
 
         {loading && (

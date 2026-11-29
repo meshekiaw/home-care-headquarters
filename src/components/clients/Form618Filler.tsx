@@ -1,7 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import * as pdfjsLib from "pdfjs-dist";
-import pdfjsWorkerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
+import { pdfjs as pdfjsLib } from "@/lib/pdfjs";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,9 +13,6 @@ import { cn } from "@/lib/utils";
 import { PdfSignatureMarker } from "@/components/clients/PdfSignatureMarker";
 import { SignatureRequestDialog } from "@/components/clients/SignatureRequestDialog";
 import { ChevronLeft, ChevronRight, Download, Send, ZoomIn, ZoomOut } from "lucide-react";
-
-// Configure worker
-(pdfjsLib as any).GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 export interface Form618FillerHandle {
   downloadFilledPdf: () => Promise<void>;
@@ -460,15 +456,16 @@ export const Form618Filler = forwardRef<Form618FillerHandle, Form618FillerProps>
 
           const viewport = pdfPage.getViewport({ scale: renderScale, rotation: pageRotation });
           const canvas = canvasRef.current;
+          if (!canvas) return;
           const ctx = canvas.getContext("2d");
-          if (!ctx) return;
+          if (!ctx) throw new Error("This browser could not display the PDF page.");
 
           canvas.width = Math.floor(viewport.width);
           canvas.height = Math.floor(viewport.height);
 
           await pdfPage.render({ canvasContext: ctx, viewport }).promise;
         } catch (e: any) {
-          console.error("Render error:", e);
+          if (!cancelled) setError(e?.message || "The PDF page could not be displayed.");
         }
       }
 
@@ -606,6 +603,10 @@ export const Form618Filler = forwardRef<Form618FillerHandle, Form618FillerProps>
       <div className={cn("flex h-full max-h-full overflow-hidden", className)}>
         {/* PDF Preview */}
         <div ref={containerRef} className="flex-1 min-w-0 flex flex-col border-r overflow-hidden">
+          {error && <div className="space-y-2 border-b p-3">
+            <p role="alert" className="text-sm text-destructive">This PDF could not be displayed. {error}</p>
+            <Button variant="outline" onClick={() => window.open(fileUrl, "_blank", "noopener,noreferrer")}>Open in new tab</Button>
+          </div>}
           <div className="flex items-center gap-2 p-2 border-b bg-muted/30 shrink-0">
             <Button
               type="button"

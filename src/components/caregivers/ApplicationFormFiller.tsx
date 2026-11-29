@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import * as pdfjsLib from "pdfjs-dist";
-import pdfjsWorkerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
+import { pdfjs as pdfjsLib } from "@/lib/pdfjs";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,8 +15,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { friendlyError } from "@/lib/friendlyError";
-
-(pdfjsLib as any).GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 // ========================================
 // FIELD DEFINITIONS
@@ -313,6 +310,7 @@ export function ApplicationFormFiller({ fileUrl, caregiverId, caregiverData, cla
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [initialized, setInitialized] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -320,10 +318,17 @@ export function ApplicationFormFiller({ fileUrl, caregiverId, caregiverData, cla
 
   // ---- Load PDF ----
   useEffect(() => {
+    setPreviewError(null);
     fetch(fileUrl)
-      .then((r) => r.arrayBuffer())
+      .then((r) => {
+        if (!r.ok) throw new Error("The application PDF could not be loaded.");
+        return r.arrayBuffer();
+      })
       .then((buf) => setPdfBytes(buf.slice(0)))
-      .catch(() => toast({ title: "Failed to load application PDF", variant: "destructive" }));
+      .catch(() => {
+        setPreviewError("The application PDF could not be loaded.");
+        toast({ title: "Failed to load application PDF", variant: "destructive" });
+      });
   }, [fileUrl]);
 
   useEffect(() => {
@@ -445,12 +450,18 @@ export function ApplicationFormFiller({ fileUrl, caregiverId, caregiverData, cla
   // ---- Render current page on canvas ----
   useEffect(() => {
     if (!pdfBytes) return;
+    let cancelled = false;
+    let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | undefined;
+    let renderTask: ReturnType<pdfjsLib.PDFPageProxy["render"]> | undefined;
 
     const render = async () => {
-      const pdf = await pdfjsLib.getDocument({ data: pdfBytes.slice(0) }).promise;
+      loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
+      const pdf = await loadingTask.promise;
+      if (cancelled) return;
       setNumPages(pdf.numPages);
 
       const page = await pdf.getPage(currentPage);
+      if (cancelled) return;
       const viewport = page.getViewport({ scale: 1 });
 
       const availableWidth = Math.max((containerWidth || containerRef.current?.clientWidth || 800) - 32, 320);
@@ -463,11 +474,17 @@ export function ApplicationFormFiller({ fileUrl, caregiverId, caregiverData, cla
       canvas.width = scaledViewport.width;
       canvas.height = scaledViewport.height;
 
-      const ctx = canvas.getContext("2d")!;
-      await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("This browser could not display the PDF page.");
+      renderTask = page.render({ canvasContext: ctx, viewport: scaledViewport });
+      await renderTask.promise;
+      if (!cancelled) setPreviewError(null);
     };
 
-    render();
+    void render().catch(e => {
+      if (!cancelled) setPreviewError(e instanceof Error ? e.message : "The PDF page could not be displayed.");
+    });
+    return () => { cancelled = true; renderTask?.cancel(); void loadingTask?.destroy(); };
   }, [pdfBytes, currentPage, zoom, containerWidth]);
 
   // ---- Field change handler with mirroring ----
@@ -645,6 +662,10 @@ export function ApplicationFormFiller({ fileUrl, caregiverId, caregiverData, cla
     <div className={cn("flex h-full min-h-0 w-full overflow-hidden", className)}>
       {/* PDF Viewer */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {previewError && <div className="space-y-2 border-b p-3">
+          <p role="alert" className="text-sm text-destructive">This PDF could not be displayed. {previewError}</p>
+          <Button variant="outline" onClick={() => window.open(fileUrl, "_blank", "noopener,noreferrer")}>Open in new tab</Button>
+        </div>}
         {/* Toolbar */}
         <div className="flex items-center gap-2 p-2 border-b bg-card shrink-0 flex-wrap">
           <Button variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setCurrentPage((p) => p - 1)}>

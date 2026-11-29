@@ -1,5 +1,11 @@
 # Roadmap
 
+## Private PDF viewer repair
+- [x] Confirmed classic PDF.js worker receives transformed ESM exports in preview and crashes; centralized version-matched untransformed worker across all four consumers without changing permissions
+- [x] Restored visible errors, bounded stalled preview/page loads, render cleanup and private new-tab fallback with fresh single-use logged caregiver access; no public document links
+- [x] Synthetic two-page Test Caregiver Onboarding viewer passed at 1280, 692 and 390px, Next/Prev and page count verified; forced worker failure opens a new private blob via a fresh ticket; all other PDF routes audited, native views/downloads unchanged; 504 full isolated regression tests plus latest 13 focused tests passed, build OK
+- [ ] Published-site verification awaits publishing; actual uploaded Test Caregiver file/admin view remains untested because admin sign-in is prohibited
+
 ## Form defaults and private-file security
 - [x] Restricted form defaults to admins and nurses with assigned 618 forms; training start-date-only access preserves calculations
 - [x] Enforced role/uploader restrictions across all five private folders; retained logged caregiver gateway and private buckets

@@ -1,5 +1,11 @@
 # Roadmap
 
+## Sign-in mismatch display and record-email choice
+- [x] Connected-email mismatch takes priority over No account; both labeled emails and office choices shown; refresh reloads server state
+- [x] Deployed admin-only atomic record-email update with immutable access audit, confirmation and fresh identity/protected-role/conflict checks; account, roles, training and onboarding untouched
+- [x] Read-only recheck confirms all eight remain active with unchanged email pairs (ignoring capitalization), no conflicts blocking either choice; 473 isolated tests passed and synthetic Test Caregiver desktop/phone checks passed, build OK; invalid-token request refused, no sign-ins or real repairs
+- [ ] Live signed-in admin action untested: admin sign-in prohibited
+
 ## Admin quiz reset
 - [x] Reported today's behavior: two failed attempts lock the session (max 2) with "contact your administrator"; video progress stays, no rewatch; 9 sessions / 8 caregivers currently locked
 - [x] Admin-only server-checked reset with exact confirmation; blank retake, video/attempts/scores/completions/hours unchanged; append-only reset log; attempts count from latest reset (2 fresh attempts, unlimited resets)

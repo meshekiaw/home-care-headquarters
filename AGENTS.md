@@ -34,3 +34,5 @@
 - Admin onboarding review and office date/approval changes use atomic admin-only RPCs with an append-only private event ledger so evidence changes retain their actor and note.
 - Certificate credentials reference private document IDs with server-side link validation; all previews use logged gateway bytes and revocable browser blob URLs, never stored Storage links.
 - Office replacements archive the predecessor and record the required note atomically; approval is retained until the admin explicitly saves and reapproves the step.- Training quiz resets are admin-only RPCs writing an append-only reset ledger; attempt limits count attempts after the latest reset via one shared SQL state function, and resets never delete attempts or touch video progress, completions or hours.
+
+- Connected-email mismatch takes display priority over email-account lookup; adopting the linked email uses an admin-checked atomic profile-email-only RPC with identity/conflict rechecks and append-only audit, so account and training data stay untouched.

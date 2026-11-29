@@ -9,9 +9,30 @@ vi.mock("@/hooks/useCaregiverSignInAccess", () => ({ useCaregiverSignInAccess: (
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: mocks.invalidate }) }));
 const access = { caregiver_id: "test-caregiver-id", caregiver_name: "Test Caregiver", email: "test-caregiver@example.invalid", account_email: null, state: "no_account", problem: null, history: [] };
 const props = { isAdmin: true, caregiverId: access.caregiver_id, profileEmail: access.email, profileName: access.caregiver_name, onSaved: vi.fn() };
-beforeEach(() => { vi.clearAllMocks(); mocks.data = [access]; mocks.invoke.mockResolvedValue({ data: { success: true }, error: null }); });
+beforeEach(() => { vi.clearAllMocks(); mocks.data = [access]; mocks.refetch.mockResolvedValue({ isError: false }); mocks.invoke.mockResolvedValue({ data: { success: true }, error: null }); });
 afterEach(cleanup);
 describe("admin access confirmation (no live accounts or sign-in)", () => {
+  it("uses connected emails even when the legacy mismatch flag is absent", () => {
+    mocks.data = [{ ...access, email_mismatch: false, connected_account_email: "old-test@example.invalid", can_update_email: true, can_use_account_email: true }];
+    render(<CaregiverSignInAccess {...props} />);
+    expect(screen.queryByRole("button", { name: "Give caregiver access" })).toBeNull();
+    expect((screen.getByRole("button", { name: `Update sign-in email to ${access.email}` }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Use her sign-in account email instead" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it("adopts the account email only after confirmation", async () => {
+    mocks.data = [{ ...access, email_mismatch: true, connected_account_email: "old-test@example.invalid", can_use_account_email: true }];
+    render(<CaregiverSignInAccess {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Use her sign-in account email instead" }));
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm access" }));
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("caregiver-sign-in-access", { body: { caregiver_id: access.caregiver_id, confirmed_email: access.email, confirmed_name: access.caregiver_name, confirmed: true, action: "use_account_email", confirmed_account_email: "old-test@example.invalid" } }));
+  });
+  it("refreshes access from the server without writing", async () => {
+    render(<CaregiverSignInAccess {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh sign-in access" }));
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledTimes(1));
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
   it("confirms an email repair and sends both shown emails only after approval", async () => {
     mocks.data = [{ ...access, email_mismatch: true, connected_account_email: "old-test@example.invalid", can_update_email: true }];
     render(<CaregiverSignInAccess {...props} />);

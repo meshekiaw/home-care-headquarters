@@ -8,7 +8,7 @@ const base=readFileSync('drizzle/migrations/0038_admin_caregiver_sign_in_access.
 const repair=readFileSync('drizzle/migrations/0045_caregiver_connected_email_repairs.sql','utf8');
 const prepare=(action='update_email', who=actor, previous=oldEmail) => db.query('SELECT public.prepare_caregiver_email_repair($1,$2,$3,$4,$5,$6,$7)',[who,caregiver,email,'Test Caregiver',previous,action,request]);
 const finish=(who=actor)=>db.query<{ value: { moved: { video_positions:number; quiz_drafts:number }; access: { state:string }; retained:{ assignments:number; completions:number; quiz_attempts:number } } }>('SELECT public.finish_caregiver_email_repair($1,$2) AS value',[who,request]);
-const snapshot=async()=>(await db.query<{ value: { email_mismatch:boolean; can_update_email:boolean; can_switch_account:boolean; problem:string; account_email:string } }>('SELECT public.caregiver_access_snapshot($1,$2) AS value',[actor,caregiver])).rows[0]?.value;
+const snapshot=async()=>(await db.query<{ value: { email_mismatch:boolean; state:string; can_use_account_email:boolean; connected_account_email:string; can_update_email:boolean; can_switch_account:boolean; problem:string; account_email:string } }>('SELECT public.caregiver_access_snapshot($1,$2) AS value',[actor,caregiver])).rows[0]?.value;
 beforeAll(async()=>{
  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth;
  CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,email_confirmed_at timestamptz);
@@ -22,7 +22,7 @@ beforeAll(async()=>{
  CREATE TABLE public.lms_video_progress(id uuid PRIMARY KEY,caregiver_id uuid,user_id uuid,watched_seconds numeric,last_position_seconds numeric,percent_complete integer,video_completed_at timestamptz);
  CREATE TABLE public.lms_quiz_drafts(assignment_id uuid PRIMARY KEY,caregiver_id uuid,user_id uuid,answers jsonb,attempt_count integer);
  CREATE TABLE public.lms_quiz_attempts(id uuid PRIMARY KEY,caregiver_id uuid,user_id uuid,score integer,passed boolean,attempted_at timestamptz);
- `); await db.exec(base); await db.exec(repair);
+ `); await db.exec(base); await db.exec(repair); await db.exec(readFileSync('drizzle/migrations/0047_caregiver_mismatch_priority_and_profile_email.sql','utf8'));
 },15000);
 beforeEach(async()=>{
  await db.exec('TRUNCATE public.caregiver_email_repairs,public.caregiver_access_events,public.user_roles,public.caregivers,auth.users,public.lms_assignments,public.lms_video_progress,public.lms_quiz_drafts,public.lms_quiz_attempts');
@@ -35,7 +35,27 @@ beforeEach(async()=>{
  await db.query("INSERT INTO public.lms_quiz_attempts VALUES($1,$2,$3,100,true,'2026-01-01')",[request,caregiver,old]);
 });
 afterAll(()=>db.close());
+const useAccountEmail=(who=actor, previous=email, accountEmail=oldEmail)=>db.query('SELECT public.use_caregiver_sign_in_email($1,$2,$3,$4,$5,$6) AS value',[who,caregiver,previous,'Test Caregiver',accountEmail,request]);
 describe('connected-email repair in isolated Test Caregiver database',()=>{
+ it('prioritizes the connected mismatch over no account and offers both email choices',async()=>{expect(await snapshot()).toMatchObject({state:'not_set_up',email_mismatch:true,connected_account_email:oldEmail,can_update_email:true,can_use_account_email:true});});
+ it('adopts only the linked email and records the actor without changing training or accounts',async()=>{
+  const tables=['auth.users','user_roles','lms_assignments','lms_video_progress','lms_quiz_drafts','lms_quiz_attempts'];
+  const before=await Promise.all(tables.map(t=>db.query(`SELECT * FROM ${t}`)));
+  const profile=(await db.query<Record<string,unknown>>('SELECT * FROM caregivers')).rows[0];
+  if (!profile) throw new Error('Synthetic Test Caregiver missing');
+  await useAccountEmail();
+  expect((await db.query('SELECT * FROM caregivers')).rows[0]).toEqual({...profile,email:oldEmail});
+  for(let i=0;i<tables.length;i++) expect((await db.query(`SELECT * FROM ${tables[i]}`)).rows).toEqual(before[i]?.rows);
+  expect(await snapshot()).toMatchObject({state:'ready',email_mismatch:false});
+  expect((await db.query("SELECT actor_id,caregiver_name,email,event FROM caregiver_access_events ORDER BY event")).rows).toEqual([{actor_id:actor,caregiver_name:'Test Caregiver',email:oldEmail,event:'requested'},{actor_id:actor,caregiver_name:'Test Caregiver',email:oldEmail,event:'succeeded'}]);
+ });
+ it('requires an admin to adopt the linked email',async()=>{await expect(useAccountEmail(old)).rejects.toThrow('Only admins');});
+ it.each(['admin','nurse'])('refuses adopting a protected %s account email',async role=>{await db.query('INSERT INTO user_roles VALUES($1,$2)',[old,role]); await expect(useAccountEmail()).rejects.toThrow('Admin and nurse');});
+ it('refuses stale confirmation and keeps the original profile',async()=>{await expect(useAccountEmail(actor,'stale@example.invalid')).rejects.toThrow('changed'); await expect(useAccountEmail(actor,email,'stale@example.invalid')).rejects.toThrow('changed'); expect((await db.query('SELECT email FROM caregivers')).rows[0]).toEqual({email});});
+ it('refuses adopting an email on another caregiver and names the conflict',async()=>{await db.query("INSERT INTO caregivers VALUES($1,'Other','Test Caregiver',$2,'inactive',NULL)",[other,oldEmail]); expect((await snapshot())?.can_use_account_email).toBe(false); await expect(useAccountEmail()).rejects.toThrow('Other Test Caregiver');});
+ it('refuses adopting the email during a pending email repair',async()=>{await prepare(); expect((await snapshot())?.can_use_account_email).toBe(false); await expect(useAccountEmail()).rejects.toThrow('in progress');});
+ it('denies direct authenticated and anonymous execution',async()=>{expect((await db.query("SELECT has_function_privilege('authenticated','public.use_caregiver_sign_in_email(uuid,uuid,text,text,text,uuid)','EXECUTE') AS authenticated,has_function_privilege('anon','public.use_caregiver_sign_in_email(uuid,uuid,text,text,text,uuid)','EXECUTE') AS anon")).rows[0]).toEqual({authenticated:false,anon:false});});
+
  it('reports both emails and permits an unused profile email',async()=>{expect(await snapshot()).toMatchObject({email_mismatch:true,can_update_email:true,can_switch_account:false});});
  it('keeps the existing account, connection, role and every training record after email confirmation',async()=>{
   const before=(await db.query('SELECT row_to_json(a) AS row FROM lms_assignments a')).rows;

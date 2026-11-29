@@ -4,9 +4,9 @@ import { z } from "npm:zod@3.25.76";
 import { handleCaregiverAccess, type AccessSnapshot } from "./handler.ts";
 
 const schema = z.object({
-  caregiver_id: z.string().uuid(), confirmed_email: z.string().email().max(320),
+  caregiver_id: z.string().uuid(), confirmed_email: z.union([z.string().email().max(320), z.literal("")]),
   confirmed_name: z.string().min(1).max(300), confirmed: z.literal(true),
-  action: z.enum(["update_email", "switch_account"]).optional(), confirmed_account_email: z.string().email().max(320).optional(),
+  action: z.enum(["update_email", "switch_account", "use_account_email"]).optional(), confirmed_account_email: z.string().email().max(320).optional(),
 }).strict();
 
 Deno.serve(async req => {
@@ -49,6 +49,14 @@ Deno.serve(async req => {
       },
       requestId: () => crypto.randomUUID(),
       repair: async (actor, input, requestId) => {
+        if (input.action === "use_account_email") {
+          const { data, error } = await admin.rpc("use_caregiver_sign_in_email", {
+            p_actor_id: actor, p_caregiver_id: input.caregiver_id, p_email: input.confirmed_email,
+            p_name: input.confirmed_name, p_account_email: input.confirmed_account_email, p_request_id: requestId,
+          });
+          if (error || !data) throw new Error(error?.message || "The record email could not be updated. Refresh access.");
+          return data;
+        }
         const { data: plan, error: preparationError } = await admin.rpc("prepare_caregiver_email_repair", {
           p_actor_id: actor, p_caregiver_id: input.caregiver_id, p_email: input.confirmed_email,
           p_name: input.confirmed_name, p_old_email: input.confirmed_account_email, p_action: input.action, p_request_id: requestId,

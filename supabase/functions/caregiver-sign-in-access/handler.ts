@@ -1,9 +1,9 @@
 export type AccessSnapshot = {
   caregiver_id: string; caregiver_name: string; email: string; account_id: string | null;
   state: string; problem: string | null;
-  email_mismatch?: boolean; connected_account_email?: string | null; can_update_email?: boolean; can_switch_account?: boolean;
+  email_mismatch?: boolean; connected_account_email?: string | null; can_update_email?: boolean; can_switch_account?: boolean; can_use_account_email?: boolean;
 };
-export type AccessInput = { caregiver_id: string; confirmed_email: string; confirmed_name: string; confirmed: true; action?: "update_email" | "switch_account"; confirmed_account_email?: string };
+export type AccessInput = { caregiver_id: string; confirmed_email: string; confirmed_name: string; confirmed: true; action?: "update_email" | "switch_account" | "use_account_email"; confirmed_account_email?: string };
 export interface AccessDependencies {
   authenticate: (authorization: string) => Promise<string | null>;
   isAdmin: (actor: string) => Promise<boolean>;
@@ -30,14 +30,14 @@ export async function handleCaregiverAccess(req: Request, deps: AccessDependenci
   const input = deps.validate(body);
   if (!input) return fail(400, "Confirm the caregiver name and email first.");
   let snapshot = await deps.snapshot(actor, input.caregiver_id);
-  if (!snapshot.email) return fail(409, "Add an email to her profile first.");
+  if (!snapshot.email && input.action !== "use_account_email") return fail(409, "Add an email to her profile first.");
   if (snapshot.email !== input.confirmed_email || snapshot.caregiver_name !== input.confirmed_name) {
     return fail(409, "The profile changed. Review access and confirm again.");
   }
   const requestId = deps.requestId();
   if (input.action) {
     if (!snapshot.email_mismatch || snapshot.connected_account_email !== input.confirmed_account_email) return fail(409, "The connected account changed. Refresh access and confirm again.");
-    if ((input.action === "update_email" && !snapshot.can_update_email) || (input.action === "switch_account" && !snapshot.can_switch_account)) return fail(409, snapshot.problem || "This email repair is not available. Refresh access.");
+    if ((input.action === "update_email" && !snapshot.can_update_email) || (input.action === "switch_account" && !snapshot.can_switch_account) || (input.action === "use_account_email" && !snapshot.can_use_account_email)) return fail(409, snapshot.problem || "This email repair is not available. Refresh access.");
     if (!deps.repair) return fail(503, "Email repair is temporarily unavailable.");
     try { return { status: 200, body: { success: true, ...await deps.repair(actor, input, requestId) as object } }; }
     catch (error) { return fail(409, error instanceof Error ? error.message : "Email repair did not finish. Review the access log."); }

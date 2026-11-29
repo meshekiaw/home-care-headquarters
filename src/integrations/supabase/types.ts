@@ -4261,6 +4261,17 @@ export type Database = {
         }
         Returns: boolean
       }
+      use_caregiver_sign_in_email: {
+        Args: {
+          p_account_email: string
+          p_actor_id: string
+          p_caregiver_id: string
+          p_email: string
+          p_name: string
+          p_request_id: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       app_role: "admin" | "user" | "caregiver" | "nurse"

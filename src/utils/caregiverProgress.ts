@@ -43,6 +43,15 @@ export function progressTotals(rows: CaregiverProgressRow[]) {
 export function progressCsv(rows: CaregiverProgressRow[]) {
   // Formula protection for office exports, including names beginning with =, +, - or @.
   const escape = (value: unknown) => `"${String(value ?? "").replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`;
-  return [progressColumns.map(([, label]) => escape(label + (label.includes("sign-in") ? " (Central Time)" : ""))).join(","),
-    ...rows.map(row => progressColumns.map(([key]) => escape(key === "first_sign_in" || key === "last_sign_in" ? centralTime(row[key]) : key === "completed" ? `${row.completed} of 12` : key === "hours" ? `${row.hours} of 12` : key === "percent" ? `${row.percent}%` : row[key])).join(","))].join("\r\n");
+  return [[escape("#"), ...progressColumns.map(([, label]) => escape(label + (label.includes("sign-in") ? " (Central Time)" : "")))].join(","),
+    ...rows.map((row, index) => [escape(index + 1), ...progressColumns.map(([key]) => escape(key === "first_sign_in" || key === "last_sign_in" ? centralTime(row[key]) : key === "completed" ? `${row.completed} of 12` : key === "hours" ? `${row.hours} of 12` : key === "percent" ? `${row.percent}%` : row[key]))].join(","))].join("\r\n");
+}
+export function toggleProgressGroup(current: string, group: string) {
+  return group === "all" || group === current ? "all" : group;
+}
+export function progressCsvFilename(status: string, now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const part = (type: string) => parts.find(p => p.type === type)?.value;
+  const group = status === "all" ? "active-caregivers" : status.toLowerCase().replace(/\s+/g, "-");
+  return `${group}-${part("year")}-${part("month")}-${part("day")}.csv`;
 }

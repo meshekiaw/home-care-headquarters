@@ -1,5 +1,11 @@
 # Roadmap
 
+## Caregiver progress tappable totals
+- [x] Linked totals to the existing status filter, scroll to the list, and highlight the selected group without changing counting
+- [x] Numbered displayed/exported rows and named CSVs for the selected group and current Central Time date
+- [x] 25 focused tests and synthetic Test Caregiver desktop/phone filtering, reset, search, sorting, exports and details passed without signing in; build OK
+- [ ] Live admin verification awaits the office; admin/real-caregiver sign-ins are prohibited, and published changes require publishing
+
 ## Admin caregiver progress
 - [x] Added server-authorized, test-excluded required-session overview, details, filters, sorting, server refresh and CSV; Central Time throughout
 - [x] Preserved 100 surviving active-caregiver sessions plus 20 distinct last-sign-in timestamps, earliest October 28 at 8:16 PM Central; new verified portal sessions deduplicate by session ID without modifying training/accounts

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Download, RefreshCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { accessStates, centralTime, progressColumns, progressCsv, progressStates, progressTotals, sortProgress, type CaregiverProgressData, type CaregiverProgressRow, type ProgressColumn } from "@/utils/caregiverProgress";
+import { accessStates, centralTime, progressColumns, progressCsv, progressCsvFilename, progressStates, progressTotals, sortProgress, toggleProgressGroup, type CaregiverProgressData, type CaregiverProgressRow, type ProgressColumn } from "@/utils/caregiverProgress";
 
 export default function CaregiverProgressTab() {
   const [data, setData] = useState<CaregiverProgressData | null>(null);
@@ -19,6 +19,7 @@ export default function CaregiverProgressTab() {
   const [access, setAccess] = useState("all");
   const [sort, setSort] = useState<{ key: ProgressColumn; direction: "asc" | "desc" }>({ key: "name", direction: "asc" });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -35,9 +36,17 @@ export default function CaregiverProgressTab() {
   const rows = useMemo(() => sortProgress((data?.rows ?? []).filter(r => r.name.toLowerCase().includes(search.toLowerCase()) && (status === "all" || r.progress_status === status) && (access === "all" || r.access_state === access)), sort.key, sort.direction), [data, search, status, access, sort]);
   const selected = data?.rows.find(r => r.id === selectedId);
   const totals = progressTotals(data?.rows ?? []);
+  const summaryGroups = [
+    { label: "Active caregivers", status: "all", count: totals.active },
+    ...progressStates.map((label, index) => ({ label, status: label, count: [totals.never, totals.notStarted, totals.inProgress, totals.complete][index] })),
+  ];
+  const selectGroup = (group: string) => {
+    setStatus(current => toggleProgressGroup(current, group));
+    requestAnimationFrame(() => listRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }));
+  };
   const exportCsv = () => {
     const url = URL.createObjectURL(new Blob(["\ufeff", progressCsv(rows)], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a"); link.href = url; link.download = "caregiver-progress.csv"; link.click();
+    const link = document.createElement("a"); link.href = url; link.download = progressCsvFilename(status); link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast({ title: "CSV exported", description: `${rows.length} caregivers` });
   };
@@ -51,7 +60,8 @@ export default function CaregiverProgressTab() {
   };
   return <div className="space-y-4">
     <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 border-b py-4">
-      {[["Active caregivers", totals.active], ["Never signed in", totals.never], ["Signed in but not started", totals.notStarted], ["In progress", totals.inProgress], ["Complete", totals.complete], ["Average complete", `${totals.average}%`]].map(([label, value]) => <div key={label}><p className="text-2xl font-semibold">{loading ? "—" : value}</p><p className="text-sm text-muted-foreground">{label}</p></div>)}
+      {summaryGroups.map(group => <Button key={group.status} variant={status === group.status ? "secondary" : "ghost"} aria-pressed={status === group.status} aria-label={group.label} aria-controls="caregiver-progress-list" disabled={loading || !data} className={`h-auto min-h-24 w-full flex-col items-start gap-1 whitespace-normal px-3 py-3 text-left border ${status === group.status ? "border-primary ring-1 ring-primary" : "border-transparent"}`} onClick={() => selectGroup(group.status)}><span className="text-2xl font-semibold">{loading ? "—" : group.count}</span><span className="text-sm">{group.label}</span></Button>)}
+      <div className="px-3 py-3"><p className="text-2xl font-semibold">{loading ? "—" : `${totals.average}%`}</p><p className="text-sm text-muted-foreground">Average complete</p></div>
     </div>
     <div className="flex flex-wrap gap-2">
       <Input aria-label="Search caregivers by name" placeholder="Search by name…" className="w-full sm:w-64" value={search} onChange={e => setSearch(e.target.value)} />
@@ -60,13 +70,16 @@ export default function CaregiverProgressTab() {
       <Button variant="outline" aria-label="Refresh caregiver progress" title="Refresh caregiver progress" disabled={loading} onClick={() => void load()}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></Button>
       <Button variant="outline" disabled={loading || !data} onClick={exportCsv}><Download className="mr-2 h-4 w-4" />Export CSV</Button>
     </div>
+    <div ref={listRef} id="caregiver-progress-list" className="scroll-mt-4 space-y-4">
     {loading ? <p role="status" className="py-8">Loading caregiver progress…</p> : error ? <div role="alert" className="py-6 text-destructive">{error}<Button variant="outline" className="ml-2" onClick={() => void load()}>Try again</Button></div> : <>
-      <Table><TableHeader><TableRow>{progressColumns.map(([key, label]) => <TableHead key={key} aria-sort={sort.key === key ? sort.direction === "asc" ? "ascending" : "descending" : "none"}><Button variant="ghost" className="min-h-11 h-auto px-2 text-left whitespace-nowrap" onClick={() => setSort({ key, direction: sort.key === key && sort.direction === "asc" ? "desc" : "asc" })}>{label}{sort.key === key && (sort.direction === "asc" ? <ArrowUp className="ml-1 h-3 w-3" /> : <ArrowDown className="ml-1 h-3 w-3" />)}</Button></TableHead>)}</TableRow></TableHeader>
-        <TableBody>{rows.map(row => <TableRow key={row.id} className="cursor-pointer" onClick={() => setSelectedId(row.id)}>{progressColumns.map(([key]) => <TableCell key={key}>{cell(row, key)}</TableCell>)}</TableRow>)}{rows.length === 0 && <TableRow><TableCell colSpan={10} className="text-center py-8">No caregivers match.</TableCell></TableRow>}</TableBody>
+      <h2 className="text-lg font-semibold" aria-live="polite">{status === "all" ? "Active caregivers" : status} — {rows.length} {rows.length === 1 ? "caregiver" : "caregivers"}</h2>
+      <Table><TableHeader><TableRow><TableHead className="w-12">#</TableHead>{progressColumns.map(([key, label]) => <TableHead key={key} aria-sort={sort.key === key ? sort.direction === "asc" ? "ascending" : "descending" : "none"}><Button variant="ghost" className="min-h-11 h-auto px-2 text-left whitespace-nowrap" onClick={() => setSort({ key, direction: sort.key === key && sort.direction === "asc" ? "desc" : "asc" })}>{label}{sort.key === key && (sort.direction === "asc" ? <ArrowUp className="ml-1 h-3 w-3" /> : <ArrowDown className="ml-1 h-3 w-3" />)}</Button></TableHead>)}</TableRow></TableHeader>
+        <TableBody>{rows.map((row, index) => <TableRow key={row.id} className="cursor-pointer" onClick={() => setSelectedId(row.id)}><TableCell className="tabular-nums">{index + 1}</TableCell>{progressColumns.map(([key]) => <TableCell key={key}>{cell(row, key)}</TableCell>)}</TableRow>)}{rows.length === 0 && <TableRow><TableCell colSpan={progressColumns.length + 1} className="text-center py-8">No caregivers match.</TableCell></TableRow>}</TableBody>
       </Table>
       <p className="text-sm text-muted-foreground">Central Time · {rows.length} caregivers · Updated {centralTime(data?.generated_at ?? null)}</p>
       <p className="text-sm text-muted-foreground">Known sign-in history{data?.history_start ? ` since ${centralTime(data.history_start)}` : " unavailable"}. {data?.history_note}</p>
     </>}
+    </div>
     <Sheet open={!!selected} onOpenChange={open => { if (!open) setSelectedId(null); }}><SheetContent className="w-full sm:max-w-3xl overflow-y-auto"><SheetHeader><SheetTitle>{selected?.name}</SheetTitle><SheetDescription>In-service progress and known sign-in history</SheetDescription></SheetHeader>{selected && <div className="space-y-6 mt-6">
       <p>{selected.completed} of 12 sessions · {selected.hours} of 12 hours · {selected.access_state}</p>
       {selected.access_state === "Email mismatch" && <div className="text-sm break-all"><p>Email on her record: {selected.email}</p><p>Email on her sign-in account: {selected.account_email}</p></div>}

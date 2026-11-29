@@ -1,0 +1,52 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { CaregiverProgressData } from './caregiverProgress';
+const db=new PGlite();
+const user='11111111-1111-4111-8111-111111111111', caregiver='22222222-2222-4222-8222-222222222222', session='33333333-3333-4333-8333-333333333333';
+const report=async()=>(await db.query<{value:CaregiverProgressData}>('SELECT public.caregiver_progress_data() value')).rows[0]?.value;
+beforeAll(async()=>{
+ await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;CREATE SCHEMA auth;
+ CREATE TYPE public.app_role AS ENUM('admin','caregiver','nurse','user');
+ CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,last_sign_in_at timestamptz);
+ CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid,created_at timestamptz);
+ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$SELECT nullif(current_setting('request.user',true),'')::uuid$$;
+ CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql AS $$SELECT jsonb_build_object('session_id',current_setting('request.session',true))$$;
+ CREATE TABLE public.user_roles(user_id uuid,role public.app_role);
+ CREATE FUNCTION public.has_role(u uuid,r public.app_role) RETURNS boolean LANGUAGE sql AS $$SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id=u AND role=r)$$;
+ CREATE TABLE public.caregivers(id uuid PRIMARY KEY,first_name text,last_name text,email text,status text,auth_user_id uuid);
+ CREATE TABLE public.lms_courses(id uuid PRIMARY KEY,session_number integer,title text,max_attempts integer);
+ CREATE TABLE public.lms_assignments(id uuid PRIMARY KEY,caregiver_id uuid,course_id uuid,status text,completed_at timestamptz);
+ CREATE TABLE public.lms_video_progress(assignment_id uuid,percent_complete integer,watched_seconds numeric);
+ CREATE TABLE public.lms_quiz_attempts(id uuid PRIMARY KEY,assignment_id uuid,score integer,passed boolean,attempted_at timestamptz);
+ CREATE TABLE public.lms_quiz_resets(assignment_id uuid,created_at timestamptz);`);
+ const resets=readFileSync('drizzle/migrations/0046_training_quiz_resets.sql','utf8');
+ await db.exec(resets.slice(resets.indexOf('CREATE FUNCTION public.training_quiz_attempt_state'),resets.indexOf('CREATE FUNCTION public.admin_quiz_reset_status')));
+ await db.exec(readFileSync('drizzle/migrations/0050_caregiver_progress_and_sign_in_history.sql','utf8'));
+ await db.exec(readFileSync('drizzle/migrations/0051_optimize_caregiver_sign_in_history_policy.sql','utf8'));
+},15000);
+beforeEach(async()=>{
+ await db.exec('TRUNCATE caregiver_sign_in_history,caregivers,auth.users,auth.sessions,user_roles,lms_courses,lms_assignments,lms_video_progress,lms_quiz_attempts,lms_quiz_resets');
+ await db.query("INSERT INTO auth.users VALUES($1,'test-caregiver@example.invalid',NULL)",[user]);
+ // Synthetic report name/email avoids the intentional Test Caregiver exclusion.
+ await db.query("INSERT INTO caregivers VALUES($1,'Avery','Fictional','avery@synthetic.test','active',$2)",[caregiver,user]);
+ await db.query("INSERT INTO user_roles VALUES($1,'caregiver')",[user]);
+ await db.query("SELECT set_config('request.user',$1,false),set_config('request.session',$2,false)",[user,session]);
+ await db.exec("INSERT INTO lms_courses SELECT md5('course'||n)::uuid,n,'Synthetic session '||n,2 FROM generate_series(1,13)n; INSERT INTO lms_assignments SELECT md5('assignment'||session_number)::uuid,'22222222-2222-4222-8222-222222222222',id,'pending',NULL FROM lms_courses");
+});
+afterAll(()=>db.close());
+describe('isolated caregiver progress authorization and accounting',()=>{
+ it('counts only 12 sessions and ignores a completed other course',async()=>{await db.exec("UPDATE lms_assignments SET status='completed',completed_at='2026-11-29' WHERE course_id IN(SELECT id FROM lms_courses WHERE session_number<=5 OR session_number=13)");const r=(await report())?.rows[0];expect(r).toMatchObject({completed:5,percent:42,hours:5,progress_status:'In progress'});expect(r?.sessions).toHaveLength(12);});
+ it('requires all 12 for Complete',async()=>{await db.exec("UPDATE lms_assignments SET status='completed'");expect((await report())?.rows[0]?.progress_status).toBe('Complete');});
+ it('shows Never signed in without activity',async()=>{expect((await report())?.rows[0]?.progress_status).toBe('Never signed in');});
+ it('shows signed in but not started from historical last time',async()=>{await db.query("UPDATE auth.users SET last_sign_in_at='2026-11-29' WHERE id=$1",[user]);expect((await report())?.rows[0]?.progress_status).toBe('Signed in but not started');});
+ it('counts watched video as in progress, not a completed session',async()=>{await db.exec("INSERT INTO lms_video_progress VALUES(md5('assignment1')::uuid,50,100)");expect((await report())?.rows[0]).toMatchObject({progress_status:'In progress',completed:0,hours:0});});
+ it('excludes Test Caregiver, sample accounts and inactive caregivers',async()=>{await db.query("UPDATE caregivers SET first_name='Test',last_name='Caregiver' WHERE id=$1",[caregiver]);expect((await report())?.rows).toHaveLength(0);await db.query("UPDATE caregivers SET first_name='Lisa',last_name='Garcia',email='lisa.garcia@email.com' WHERE id=$1",[caregiver]);expect((await report())?.rows).toHaveLength(0);await db.query("UPDATE caregivers SET first_name='Avery',email='avery@synthetic.test',status='inactive' WHERE id=$1",[caregiver]);expect((await report())?.rows).toHaveLength(0);});
+ it('prioritizes email mismatch over missing account lookup',async()=>{expect((await report())?.rows[0]?.access_state).toBe('Email mismatch');});
+ it('checks admins on the server',async()=>{await expect(db.query('SELECT admin_caregiver_progress()')).rejects.toThrow('Only admins');await db.query("INSERT INTO user_roles VALUES($1,'admin')",[user]);expect((await db.query('SELECT admin_caregiver_progress()')).rows).toHaveLength(1);});
+ it('records once per owned verified session without altering training',async()=>{await db.query("INSERT INTO auth.sessions VALUES($1,$2,'2026-11-29T08:14Z')",[session,user]);const before=(await db.query('SELECT * FROM lms_assignments')).rows;await db.query('SELECT record_caregiver_sign_in()');await db.query('SELECT record_caregiver_sign_in()');expect((await db.query('SELECT signed_in_at,source FROM caregiver_sign_in_history')).rows).toEqual([{signed_in_at:new Date('2026-11-29T08:14Z'),source:'verified_session'}]);expect((await db.query('SELECT * FROM lms_assignments')).rows).toEqual(before);});
+ it('cannot fabricate a session or timestamp',async()=>{await db.query('SELECT record_caregiver_sign_in()');expect((await db.query('SELECT * FROM caregiver_sign_in_history')).rows).toHaveLength(0);});
+ it('prevents caregivers reading the report or writing history directly',async()=>{const r=(await db.query("SELECT has_function_privilege('authenticated','caregiver_progress_data()','EXECUTE') helper,has_table_privilege('authenticated','caregiver_sign_in_history','INSERT') can_insert")).rows[0];expect(r).toEqual({helper:false,can_insert:false});});
+ it('history is immutable',async()=>{await db.query("INSERT INTO caregiver_sign_in_history(caregiver_id,user_id,signed_in_at,event_key,source) VALUES($1,$2,now(),'synthetic','verified_session')",[caregiver,user]);await expect(db.query("UPDATE caregiver_sign_in_history SET source='last_sign_in_only'")).rejects.toThrow('append-only');await expect(db.query('DELETE FROM caregiver_sign_in_history')).rejects.toThrow('append-only');});
+ it('locked quizzes count attempts after latest reset and keep best historical score',async()=>{await db.exec("INSERT INTO lms_quiz_attempts VALUES(gen_random_uuid(),md5('assignment1')::uuid,50,false,'2026-11-01'),(gen_random_uuid(),md5('assignment1')::uuid,60,false,'2026-11-02')");expect((await report())?.rows[0]).toMatchObject({locked:1});await db.exec("INSERT INTO lms_quiz_resets VALUES(md5('assignment1')::uuid,'2026-11-03')");const r=(await report())?.rows[0];expect(r?.locked).toBe(0);expect(r?.sessions[0]).toMatchObject({tries_used:0,best_score:60});});
+});

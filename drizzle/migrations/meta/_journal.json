@@ -351,6 +351,20 @@
       "when": 1795929314579,
       "tag": "0049_admin_document_role_priority",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795932537502,
+      "tag": "0050_caregiver_progress_and_sign_in_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795932620289,
+      "tag": "0051_optimize_caregiver_sign_in_history_policy",
+      "breakpoints": true
     }
   ]
 }

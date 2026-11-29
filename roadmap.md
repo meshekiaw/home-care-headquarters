@@ -1,5 +1,12 @@
 # Roadmap
 
+## Admin caregiver progress
+- [x] Added server-authorized, test-excluded required-session overview, details, filters, sorting, server refresh and CSV; Central Time throughout
+- [x] Preserved 100 surviving active-caregiver sessions plus 20 distinct last-sign-in timestamps, earliest October 28 at 8:16 PM Central; new verified portal sessions deduplicate by session ID without modifying training/accounts
+- [x] 530 isolated regressions and final focused UI tests passed; synthetic Test Caregiver desktop/phone search, filters, numeric sort, export and details verified with no sign-ins/live training changes; build OK
+- [x] Full written report: 163 active, 75 never signed in, 12 signed in/not started, 57 in progress, 19 complete, 23.88% average and 467 hours; 8 caregivers/9 locked quizzes; names and current access issues listed, historical failed-attempt evidence unavailable
+- [ ] Published-site tab and new sign-in capture await publishing; live admin view and real sign-in readback are unverified because admin/real-user sign-ins are prohibited
+
 ## Private PDF viewer repair
 - [x] Confirmed classic PDF.js worker receives transformed ESM exports in preview and crashes; centralized version-matched untransformed worker across all four consumers without changing permissions
 - [x] Restored visible errors, bounded stalled preview/page loads, render cleanup and private new-tab fallback with fresh single-use logged caregiver access; no public document links

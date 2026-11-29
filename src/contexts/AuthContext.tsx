@@ -36,6 +36,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscription.unsubscribe();
   }, []);
 
+  // Outside the synchronous Auth callback; the server validates session ownership
+  // and deduplicates by session ID, so refreshes never count as new sign-ins.
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    const record = async () => {
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt++) {
+        const { error } = await supabase.rpc("record_caregiver_sign_in");
+        if (!error) return;
+        await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+      }
+    };
+    void record();
+    return () => { cancelled = true; };
+  }, [session]);
+
   const signOut = async () => {
     await supabase.auth.signOut();
   };

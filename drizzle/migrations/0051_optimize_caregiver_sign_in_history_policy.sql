@@ -1,0 +1,1 @@
+ALTER POLICY "Admins read caregiver sign-ins" ON public.caregiver_sign_in_history USING ((select public.has_role((select auth.uid()),'admin')));

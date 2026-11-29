@@ -1188,6 +1188,44 @@ export type Database = {
           },
         ]
       }
+      caregiver_sign_in_history: {
+        Row: {
+          caregiver_id: string
+          event_key: string
+          id: string
+          recorded_at: string
+          signed_in_at: string
+          source: string
+          user_id: string
+        }
+        Insert: {
+          caregiver_id: string
+          event_key: string
+          id?: string
+          recorded_at?: string
+          signed_in_at: string
+          source: string
+          user_id: string
+        }
+        Update: {
+          caregiver_id?: string
+          event_key?: string
+          id?: string
+          recorded_at?: string
+          signed_in_at?: string
+          source?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "caregiver_sign_in_history_caregiver_id_fkey"
+            columns: ["caregiver_id"]
+            isOneToOne: false
+            referencedRelation: "caregivers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       caregiver_skills: {
         Row: {
           caregiver_id: string
@@ -3843,6 +3881,7 @@ export type Database = {
         Args: { p_caregiver_id: string }
         Returns: Json
       }
+      admin_caregiver_progress: { Args: never; Returns: Json }
       admin_quiz_reset_status: {
         Args: { p_caregiver_id?: string }
         Returns: {
@@ -3875,6 +3914,11 @@ export type Database = {
       caregiver_access_snapshot: {
         Args: { p_actor_id: string; p_caregiver_id: string }
         Returns: Json
+      }
+      caregiver_progress_data: { Args: never; Returns: Json }
+      caregiver_progress_excluded: {
+        Args: { p_email: string; p_name: string }
+        Returns: boolean
       }
       change_caregiver_onboarding_step: {
         Args: {
@@ -4063,6 +4107,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      record_caregiver_sign_in: { Args: never; Returns: undefined }
       refresh_client_authorization_assessment: {
         Args: { cid: string }
         Returns: undefined

@@ -31,9 +31,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { invokeWithRefresh } from "@/lib/invokeWithRefresh";
 import { useToast } from "@/hooks/use-toast";
 import { friendlyError } from "@/lib/friendlyError";
+import { useUserRole } from "@/hooks/useUserRole";
+import CaregiverProgressTab from "@/components/lms/CaregiverProgressTab";
 
 export default function LmsTraining() {
   const navigate = useNavigate();
+  const { isAdmin } = useUserRole();
   const { courses, loading: coursesLoading } = useLmsCourses();
   const { assignments, loading: assignmentsLoading, refetch, deleteAssignment } = useLmsAssignments();
   const [searchQuery, setSearchQuery] = useState("");
@@ -309,7 +312,7 @@ export default function LmsTraining() {
 
         {/* Tabs */}
         <Tabs defaultValue="assignments">
-          <TabsList>
+          <TabsList className="h-auto flex flex-wrap justify-start gap-1">
             <TabsTrigger value="assignments">All Assignments</TabsTrigger>
             <TabsTrigger value="overdue">
               Overdue {overdueAssignments > 0 && `(${overdueAssignments})`}
@@ -317,7 +320,9 @@ export default function LmsTraining() {
             <TabsTrigger value="courses">Courses ({courses.length})</TabsTrigger>
             <TabsTrigger value="in-service">In-Service Sessions</TabsTrigger>
             <TabsTrigger value="completions">Session Completion</TabsTrigger>
+            {isAdmin && <TabsTrigger value="caregiver-progress">Caregiver progress</TabsTrigger>}
           </TabsList>
+          {isAdmin && <TabsContent value="caregiver-progress"><CaregiverProgressTab /></TabsContent>}
 
           <TabsContent value="assignments" className="space-y-4">
             <div className="relative">

@@ -50,6 +50,7 @@ import { UploadedPdfFiller, type UploadedPdfFillerHandle } from "@/components/cl
 import { PdfCanvasViewer } from "@/components/clients/PdfCanvasViewer";
 import { Form618Filler, type Form618FillerHandle } from "@/components/clients/Form618Filler";
 import { friendlyError } from "@/lib/friendlyError";
+import { downloadClientDocument } from "@/utils/clientDocumentFile";
 
 interface FormSubmission {
   id: string;
@@ -462,12 +463,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
     });
 
     try {
-      const res = await fetch(form.file_url, { cache: "no-store" });
-      if (!res.ok) {
-        throw new Error(`Failed to load PDF (${res.status})`);
-      }
-
-      const blob = await res.blob();
+      const blob = await downloadClientDocument(form.file_url);
       const url = window.URL.createObjectURL(blob);
 
       setPdfViewerUrl((prev) => {
@@ -672,18 +668,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
                           setPdfFillMode("unknown");
                           setViewUploadedFormOpen(true);
 
-                          if (form.file_type?.includes("pdf")) {
-                            loadUploadedPdfForViewer(form);
-                          } else {
-                            setPdfViewerError(null);
-                            setPdfViewerLoading(false);
-                            setPdfViewerUrl((prev) => {
-                              if (prev?.startsWith("blob:")) {
-                                window.URL.revokeObjectURL(prev);
-                              }
-                              return null;
-                            });
-                          }
+                          void loadUploadedPdfForViewer(form);
                         }}
                       >
                         <Eye className="w-4 h-4" />
@@ -693,8 +678,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
                         size="icon"
                         onClick={() => {
                           // Use fetch to download to avoid browser blocking
-                          fetch(form.file_url)
-                            .then(response => response.blob())
+                          downloadClientDocument(form.file_url)
                             .then(blob => {
                               const url = window.URL.createObjectURL(blob);
                               const a = document.createElement('a');
@@ -957,12 +941,17 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
 
 
           <div className="h-[70vh] w-full">
-            {selectedUploadedForm?.file_type?.includes("pdf") ? (
+            {!pdfViewerUrl ? (
+              <div className="flex flex-col items-center justify-center h-full gap-3">
+                <p role={pdfViewerError ? "alert" : "status"}>{pdfViewerError || "Opening document…"}</p>
+                {pdfViewerError && <Button variant="outline" onClick={() => selectedUploadedForm && loadUploadedPdfForViewer(selectedUploadedForm)}>Try again</Button>}
+              </div>
+            ) : selectedUploadedForm?.file_type?.includes("pdf") ? (
               // Check if this is a 618 form by name
               selectedUploadedForm.name?.toLowerCase().includes("618") ? (
                 <Form618Filler
                   ref={form618FillerRef}
-                  fileUrl={pdfViewerUrl ?? selectedUploadedForm.file_url}
+                  fileUrl={pdfViewerUrl}
                   fileName={selectedUploadedForm.name ? `${selectedUploadedForm.name} (filled).pdf` : "618-filled.pdf"}
                   className="h-full"
                   onError={(message) => {
@@ -1013,7 +1002,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
 
                       <PdfCanvasViewer
                         key={pdfViewerUrl ?? selectedUploadedForm.id}
-                        fileUrl={pdfViewerUrl ?? selectedUploadedForm.file_url}
+                        fileUrl={pdfViewerUrl}
                         className="h-full"
                       />
                     </div>
@@ -1021,7 +1010,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
 
                   <UploadedPdfFiller
                     ref={uploadedPdfFillerRef}
-                    fileUrl={pdfViewerUrl ?? selectedUploadedForm.file_url}
+                    fileUrl={pdfViewerUrl}
                     fileName={selectedUploadedForm.name ? `${selectedUploadedForm.name} (filled).pdf` : "filled-form.pdf"}
                     className="h-full min-h-0"
                     scrollAreaClassName="h-full"
@@ -1039,7 +1028,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
             ) : selectedUploadedForm?.file_type?.includes("image") ? (
               <div className="flex items-center justify-center h-full">
                 <img
-                  src={selectedUploadedForm.file_url}
+                  src={pdfViewerUrl}
                   alt={selectedUploadedForm.name}
                   className="max-h-full max-w-full object-contain rounded-lg"
                 />
@@ -1051,8 +1040,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
                 <Button
                   onClick={() => {
                     if (selectedUploadedForm) {
-                      fetch(selectedUploadedForm.file_url)
-                        .then((response) => response.blob())
+                      downloadClientDocument(selectedUploadedForm.file_url)
                         .then((blob) => {
                           const url = window.URL.createObjectURL(blob);
                           const a = document.createElement("a");
@@ -1062,7 +1050,7 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
                           a.click();
                           window.URL.revokeObjectURL(url);
                           document.body.removeChild(a);
-                        });
+                        }).catch(error => toast({ title: "Download failed", description: friendlyError(error), variant: "destructive" }));
                     }
                   }}
                 >
@@ -1103,9 +1091,10 @@ export function NursingFormsTab({ clientId }: NursingFormsTabProps) {
               </Button>
             )}
             <Button
+              disabled={!pdfViewerUrl}
               onClick={() => {
-                if (selectedUploadedForm) {
-                  window.open(pdfViewerUrl ?? selectedUploadedForm.file_url, "_blank", "noopener,noreferrer");
+                if (pdfViewerUrl) {
+                  window.open(pdfViewerUrl, "_blank", "noopener,noreferrer");
                 }
               }}
             >

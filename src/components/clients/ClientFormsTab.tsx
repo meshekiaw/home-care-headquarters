@@ -39,6 +39,7 @@ export function ClientFormsTab({ clientId }: ClientFormsTabProps) {
   const [docs, setDocs] = useState<DocRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   useEffect(() => {
@@ -73,12 +74,6 @@ export function ClientFormsTab({ clientId }: ClientFormsTabProps) {
         .upload(filePath, file);
       if (storageError) throw storageError;
 
-      const { data: urlData, error: urlError } = await supabase.storage
-        .from("client-documents")
-        .createSignedUrl(filePath, 60 * 60 * 24 * 365); // 1 year signed URL
-
-      if (urlError || !urlData?.signedUrl) throw urlError || new Error("Failed to create signed URL");
-
       const { error: dbError } = await supabase.from("client_documents").insert({
         client_id: clientId,
         user_id: user.id,
@@ -107,6 +102,23 @@ export function ClientFormsTab({ clientId }: ClientFormsTabProps) {
       toast({ title: "File deleted" });
     } catch (e: any) {
       toast({ title: "Delete failed", description: friendlyError(e), variant: "destructive" });
+    }
+  }
+
+  async function openDocument(doc: DocRecord) {
+    setOpening(doc.id);
+    try {
+      const path = doc.file_url.includes("/storage/")
+        ? (doc.file_url.split("/client-documents/")[1] ?? "").split("?")[0]
+        : doc.file_url;
+      const { data, error } = await supabase.storage.from("client-documents").createSignedUrl(path, 60);
+      if (error || !data) throw error || new Error("The file could not be opened.");
+      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+      toast({ title: "Document opened" });
+    } catch (error) {
+      toast({ title: "Could not open document", description: friendlyError(error), variant: "destructive" });
+    } finally {
+      setOpening(null);
     }
   }
 
@@ -151,11 +163,9 @@ export function ClientFormsTab({ clientId }: ClientFormsTabProps) {
                     <span className="text-sm truncate">{doc.name}</span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <a href={doc.file_url} target="_blank" rel="noopener noreferrer">
-                      <Button variant="ghost" size="icon" className="h-7 w-7">
-                        <Download className="w-3.5 h-3.5" />
-                      </Button>
-                    </a>
+                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Open ${doc.name}`} disabled={opening === doc.id} onClick={() => openDocument(doc)}>
+                      {opening === doc.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                    </Button>
                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDelete(doc)}>
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>

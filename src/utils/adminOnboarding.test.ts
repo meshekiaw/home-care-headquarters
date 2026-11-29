@@ -49,7 +49,8 @@ describe("admin onboarding rules", () => {
     for (const step of ["tax_payroll_forms", "background_check", "adult_maltreatment_check", "child_maltreatment_check", "tmu"]) {
       expect(canUpload(["admin"], false, step, true)).toBe(true);
       expect(canUpload(["caregiver"], true, step, false)).toBe(false);
-      expect(canUpload(["admin", "nurse"], false, step, false)).toBe(false);
+      expect(canUpload(["nurse"], false, step, false)).toBe(false);
+      expect(canUpload(["admin", "nurse"], false, step, false)).toBe(true);
     }
     expect(canRead(["admin"], false, false)).toBe(true);
     expect(canRead(["caregiver"], true, false)).toBe(false);

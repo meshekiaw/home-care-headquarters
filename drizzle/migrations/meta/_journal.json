@@ -337,6 +337,20 @@
       "when": 1795928626782,
       "tag": "0047_caregiver_mismatch_priority_and_profile_email",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795929174902,
+      "tag": "0048_private_form_and_file_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795929314579,
+      "tag": "0049_admin_document_role_priority",
+      "breakpoints": true
     }
   ]
 }

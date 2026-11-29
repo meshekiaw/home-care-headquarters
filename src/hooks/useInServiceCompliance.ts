@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useUserRole } from "@/hooks/useUserRole";
 import {
   computeInServicePeriod,
   computeInServiceStatus,
@@ -33,12 +34,23 @@ export interface CaregiverInService {
 
 /** Reads the agency's in-service program start date (Settings). */
 export function useInServiceProgramStart() {
+  const { isAdmin, role, loading: roleLoading } = useUserRole();
   const [programStart, setProgramStart] = useState<string | null>(null);
   const [rowId, setRowId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    if (roleLoading) return;
     setLoading(true);
+    if (!isAdmin) {
+      const { data } = role
+        ? await supabase.rpc("get_in_service_program_start")
+        : { data: null };
+      setRowId(null);
+      setProgramStart(data ?? null);
+      setLoading(false);
+      return;
+    }
     const { data } = await supabase
       .from("agency_form_defaults")
       .select("id, in_service_program_start_date")
@@ -47,7 +59,7 @@ export function useInServiceProgramStart() {
     setRowId((data as any)?.id ?? null);
     setProgramStart(((data as any)?.in_service_program_start_date as string) ?? null);
     setLoading(false);
-  }, []);
+  }, [isAdmin, role, roleLoading]);
 
   useEffect(() => {
     load();

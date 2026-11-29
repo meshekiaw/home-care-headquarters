@@ -1,5 +1,12 @@
 # Roadmap
 
+## Form defaults and private-file security
+- [x] Restricted form defaults to admins and nurses with assigned 618 forms; training start-date-only access preserves calculations
+- [x] Enforced role/uploader restrictions across all five private folders; retained logged caregiver gateway and private buckets
+- [x] Audited all file/default entry points and live functions; fixed private client previews and nurse file opens without rewriting saved records; report in .lovable/reviews/private-file-access.md
+- [x] 498 isolated tests passed; actual-handler admin upload/open/log and cross-caregiver/office-file denials verified; fingerprints unchanged; build OK; final security recheck has zero critical/warnings and one existing informational orientation-content notice
+- [ ] Live signed-in admin file open untested: user prohibits admin/real-user sign-ins; isolated actual-handler tests passed
+
 ## Sign-in mismatch display and record-email choice
 - [x] Connected-email mismatch takes priority over No account; both labeled emails and office choices shown; refresh reloads server state
 - [x] Deployed admin-only atomic record-email update with immutable access audit, confirmation and fresh identity/protected-role/conflict checks; account, roles, training and onboarding untouched

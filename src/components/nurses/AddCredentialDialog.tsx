@@ -88,18 +88,14 @@ import { friendlyError } from "@/lib/friendlyError";
          const fileExt = selectedFile.name.split(".").pop();
          const fileName = `${user.id}/${nurseId}/${Date.now()}.${fileExt}`;
  
-         const { error: uploadError, data: uploadData } = await supabase.storage
+         const { error: uploadError } = await supabase.storage
            .from("nurse-credentials")
            .upload(fileName, selectedFile);
  
          if (uploadError) throw uploadError;
  
-         // Get public URL
-         const { data: urlData } = supabase.storage
-           .from("nurse-credentials")
-           .getPublicUrl(fileName);
- 
-         documentUrl = urlData.publicUrl;
+         // Private paths are opened through authenticated Storage requests.
+         documentUrl = fileName;
        }
  
        // Insert credential record

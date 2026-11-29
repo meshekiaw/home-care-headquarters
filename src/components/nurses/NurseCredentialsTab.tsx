@@ -1,4 +1,5 @@
 import { friendlyError } from "@/lib/friendlyError";
+import { nurseCredentialPath } from "@/utils/nurseCredentialPath";
  import { useState, useEffect } from "react";
  import { Button } from "@/components/ui/button";
  import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,6 +47,7 @@ import { friendlyError } from "@/lib/friendlyError";
    const [credentials, setCredentials] = useState<Credential[]>([]);
    const [loading, setLoading] = useState(true);
    const [dialogOpen, setDialogOpen] = useState(false);
+   const [opening, setOpening] = useState<string | null>(null);
    const { toast } = useToast();
  
    useEffect(() => {
@@ -79,10 +81,9 @@ import { friendlyError } from "@/lib/friendlyError";
      try {
        // Delete document from storage if exists
        if (documentUrl) {
-         const path = documentUrl.split("/nurse-credentials/")[1];
-         if (path) {
-           await supabase.storage.from("nurse-credentials").remove([path]);
-         }
+         const path = nurseCredentialPath(documentUrl);
+         const { error } = await supabase.storage.from("nurse-credentials").remove([path]);
+         if (error) throw error;
        }
  
        const { error } = await supabase
@@ -103,6 +104,33 @@ import { friendlyError } from "@/lib/friendlyError";
      }
    };
  
+   const openDocument = async (credential: Credential) => {
+     if (!credential.document_url) return;
+     setOpening(credential.id);
+     const preview = window.open("", "_blank");
+     if (preview) preview.opener = null;
+     try {
+       const { data, error } = await supabase.storage.from("nurse-credentials")
+         .download(nurseCredentialPath(credential.document_url));
+       if (error || !data) throw error || new Error("The file could not be opened.");
+       const url = URL.createObjectURL(data);
+       if (preview) preview.location.href = url;
+       else {
+         const link = document.createElement("a");
+         link.href = url;
+         link.download = credential.credential_name;
+         link.click();
+       }
+       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+       toast({ title: "Document opened" });
+     } catch (error) {
+       preview?.close();
+       toast({ title: "Could not open document", description: friendlyError(error), variant: "destructive" });
+     } finally {
+       setOpening(null);
+     }
+   };
+
    const isExpiringSoon = (expiryDate: string | null) => {
      if (!expiryDate) return false;
      const expiry = new Date(expiryDate);
@@ -221,15 +249,16 @@ import { friendlyError } from "@/lib/friendlyError";
                      <TableCell>{getStatusBadge(cred)}</TableCell>
                      <TableCell>
                        {cred.document_url ? (
-                         <a
-                           href={cred.document_url}
-                           target="_blank"
-                           rel="noopener noreferrer"
+                         <Button
+                           variant="ghost"
+                           size="sm"
+                           disabled={opening === cred.id}
+                           onClick={() => openDocument(cred)}
                            className="text-primary hover:underline flex items-center gap-1"
                          >
                            <Download className="w-4 h-4" />
-                           View
-                         </a>
+                           {opening === cred.id ? "Opening..." : "View"}
+                         </Button>
                        ) : (
                          <span className="text-muted-foreground">—</span>
                        )}

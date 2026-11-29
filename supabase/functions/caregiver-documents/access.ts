@@ -3,7 +3,7 @@ export const OFFICE_UPLOAD_STEPS = ["tax_payroll_forms", "background_check", "ad
 export const ACCESS_TICKET_SECONDS = 60;
 
 export function canUseDocuments(roles: string[]): boolean {
-  return !roles.includes("nurse") && (roles.includes("admin") || roles.includes("caregiver"));
+  return roles.includes("admin") || (!roles.includes("nurse") && roles.includes("caregiver"));
 }
 
 export function canUpload(roles: string[], ownsCaregiver: boolean, step: string, approved: boolean): boolean {

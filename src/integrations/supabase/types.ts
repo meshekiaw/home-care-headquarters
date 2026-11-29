@@ -3965,6 +3965,7 @@ export type Database = {
         Args: { p_caregiver_id: string }
         Returns: string
       }
+      get_in_service_program_start: { Args: never; Returns: string }
       get_masked_ssn: { Args: { encrypted_ssn: string }; Returns: string }
       get_session_video: {
         Args: { p_assignment_id: string }
@@ -4010,6 +4011,7 @@ export type Database = {
           status: string
         }[]
       }
+      nurse_needs_618_defaults: { Args: never; Returns: boolean }
       nurse_visible_assessments: {
         Args: never
         Returns: {
